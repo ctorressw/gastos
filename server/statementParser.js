@@ -234,6 +234,20 @@ export async function parseVisaStatement(buffer) {
     throw new Error('El PDF no contiene consumos reconocibles. Verificá que sea un resumen Visa digital.');
   }
 
+  return { ...buildStatement(metadata, transactions, cardholders), pages: pdf.numPages };
+}
+
+export function summarizeTransactions(transactions) {
+  return transactions.reduce((summary, transaction) => {
+    const sign = transaction.type === 'income' ? -1 : 1;
+    if (transaction.currency === 'USD') summary.usdCents += sign * transaction.amountCents;
+    else summary.arsCents += sign * transaction.amountCents;
+    summary.transactionCount += 1;
+    return summary;
+  }, { transactionCount: 0, arsCents: 0, usdCents: 0 });
+}
+
+export function buildStatement(metadata, transactions, cardholders = new Map()) {
   const projectedInstallments = [];
   transactions.forEach((transaction, index) => {
     const current = transaction.installmentCurrent;
@@ -254,19 +268,12 @@ export async function parseVisaStatement(buffer) {
     }
   });
 
-  const summarize = (rows) => rows.reduce((summary, transaction) => {
-    const sign = transaction.type === 'income' ? -1 : 1;
-    if (transaction.currency === 'USD') summary.usdCents += sign * transaction.amountCents;
-    else summary.arsCents += sign * transaction.amountCents;
-    summary.transactionCount += 1;
-    return summary;
-  }, { transactionCount: 0, arsCents: 0, usdCents: 0 });
   const cards = [...new Set(transactions.map((transaction) => transaction.cardLast4).filter(Boolean))].map((last4) => ({
     last4,
     holder: cardholders.get(last4) || transactions.find((transaction) => transaction.cardLast4 === last4)?.cardHolder || null,
-    ...summarize(transactions.filter((transaction) => transaction.cardLast4 === last4)),
+    ...summarizeTransactions(transactions.filter((transaction) => transaction.cardLast4 === last4)),
   }));
-  const common = summarize(transactions.filter((transaction) => !transaction.cardLast4));
+  const common = summarizeTransactions(transactions.filter((transaction) => !transaction.cardLast4));
 
-  return { ...metadata, transactions, projectedInstallments, cards, common, pages: pdf.numPages };
+  return { ...metadata, transactions, projectedInstallments, cards, common };
 }

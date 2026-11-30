@@ -1,13 +1,13 @@
 # Saldo
 
-Aplicación local para registrar ingresos y egresos, ver el saldo mensual e importar resúmenes Visa en PDF para proyectar cuotas futuras.
+Aplicación local para registrar ingresos y egresos, ver el saldo mensual e importar resúmenes Visa en PDF o Excel para proyectar cuotas futuras.
 
 ## Tecnología
 
 - React + Vite
 - Express
 - SQLite mediante `node:sqlite`
-- PDF.js para leer los resúmenes en el backend
+- PDF.js y read-excel-file para leer los resúmenes en el backend
 - Cotización dólar blue venta desde Dólar Hoy, con alternativa de carga manual
 - Movimientos manuales en cuotas, útiles para préstamos y compras financiadas
 - Categorías personalizables con colores propios
@@ -51,11 +51,11 @@ Para Hostinger Web/Cloud, seguí las instrucciones de [HOSTINGER.md](HOSTINGER.m
 
 ## Datos
 
-La base se crea en `data/gastos.db`. Los PDFs se procesan en memoria: no se guardan en disco. Si eliminás una importación desde la interfaz, también se eliminan sus movimientos y cuotas proyectadas.
+La base se crea en `data/gastos.db`. Los archivos de resumen se procesan en memoria. Si eliminás una importación desde la interfaz, también se eliminan sus movimientos y cuotas proyectadas.
 
 ## Importación de resúmenes
 
-El importador reconoce:
+El importador acepta resúmenes Visa en PDF digital y en Excel (.xlsx) con el formato «Movimientos del resumen». Reconoce:
 
 - consumos en pesos y dólares;
 - devoluciones;

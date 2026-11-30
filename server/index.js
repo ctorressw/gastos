@@ -5,18 +5,21 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, inTransaction, toPublicTransaction } from './db.js';
-import { parseVisaStatement } from './statementParser.js';
+import { parseVisaStatement, summarizeTransactions } from './statementParser.js';
+import { parseVisaExcel } from './statementExcel.js';
 import { argentinaToday, DOLAR_HOY_URL, fetchDolarHoySale } from './exchangeRate.js';
 import { installAuth } from './auth.js';
 
 const app = express();
-const upload = multer({
+const uploadStatement = multer({
   storage: multer.memoryStorage(),
+  defParamCharset: 'utf8',
   limits: { fileSize: 15 * 1024 * 1024 },
   fileFilter: (_req, file, callback) => {
-    callback(file.mimetype === 'application/pdf' ? null : new Error('El archivo debe ser un PDF.'), file.mimetype === 'application/pdf');
+    const supported = /\.(pdf|xlsx)$/i.test(file.originalname) || file.mimetype === 'application/pdf';
+    callback(supported ? null : new Error('El archivo debe ser un PDF o un Excel (.xlsx).'), supported);
   },
-});
+}).single('pdf'); // Campo multipart de la API existente.
 const port = Number(process.env.PORT || 3001);
 
 app.use(express.json({ limit: '1mb' }));
@@ -206,14 +209,8 @@ function saveRate(rate, date, source, sourceUrl = null) {
   return db.prepare('SELECT * FROM exchange_rates WHERE rate_date = ?').get(date);
 }
 
-function statementSummary(transactions) {
-  return transactions.reduce((summary, transaction) => {
-    const sign = transaction.type === 'income' ? -1 : 1;
-    if (transaction.currency === 'USD') summary.usdCents += sign * transaction.amountCents;
-    else summary.arsCents += sign * transaction.amountCents;
-    summary.transactionCount += 1;
-    return summary;
-  }, { transactionCount: 0, arsCents: 0, usdCents: 0 });
+function parseStatementFile(file) {
+  return /\.xlsx$/i.test(file.originalname) ? parseVisaExcel(file.buffer) : parseVisaStatement(file.buffer);
 }
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
@@ -543,13 +540,13 @@ app.get('/api/imports', (_req, res) => {
   res.json(imports);
 });
 
-app.post('/api/imports/statement/preview', upload.single('pdf'), async (req, res, next) => {
+app.post('/api/imports/statement/preview', uploadStatement, async (req, res, next) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'Seleccioná un resumen en PDF.' });
+    if (!req.file) return res.status(400).json({ error: 'Seleccioná un resumen en PDF o Excel (.xlsx).' });
     const fileHash = createHash('sha256').update(req.file.buffer).digest('hex');
     const existing = db.prepare('SELECT id FROM imports WHERE file_hash = ?').get(fileHash);
     if (existing) return res.status(409).json({ error: 'Este resumen ya fue importado. Podés eliminarlo antes de volver a elegir sus tarjetas.' });
-    const parsed = await parseVisaStatement(req.file.buffer);
+    const parsed = await parseStatementFile(req.file);
     return res.json({
       filename: req.file.originalname,
       dueDate: parsed.dueDate,
@@ -574,14 +571,14 @@ app.post('/api/imports/statement/preview', upload.single('pdf'), async (req, res
   }
 });
 
-app.post('/api/imports/statement', upload.single('pdf'), async (req, res, next) => {
+app.post('/api/imports/statement', uploadStatement, async (req, res, next) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'Seleccioná un resumen en PDF.' });
+    if (!req.file) return res.status(400).json({ error: 'Seleccioná un resumen en PDF o Excel (.xlsx).' });
     const fileHash = createHash('sha256').update(req.file.buffer).digest('hex');
     const existing = db.prepare('SELECT id FROM imports WHERE file_hash = ?').get(fileHash);
     if (existing) return res.status(409).json({ error: 'Este resumen ya fue importado.' });
 
-    const parsed = await parseVisaStatement(req.file.buffer);
+    const parsed = await parseStatementFile(req.file);
     let selectedCards = parsed.cards.map((card) => card.last4);
     if (req.body.cards != null) {
       try {
@@ -597,7 +594,7 @@ app.post('/api/imports/statement', upload.single('pdf'), async (req, res, next) 
     const selectedTransactions = parsed.transactions.filter((transaction) => !transaction.cardLast4 || selectedSet.has(transaction.cardLast4));
     const selectedInstallments = parsed.projectedInstallments.filter((item) => !item.cardLast4 || selectedSet.has(item.cardLast4));
     if (!selectedTransactions.length) return res.status(400).json({ error: 'La selección no contiene consumos ni gastos comunes.' });
-    const selectedSummary = statementSummary(selectedTransactions);
+    const selectedSummary = summarizeTransactions(selectedTransactions);
     const imported = inTransaction(() => {
       const importResult = db.prepare(`
         INSERT INTO imports (filename, file_hash, statement_date, due_date, total_ars_cents, total_usd_cents, transaction_count)
@@ -666,7 +663,7 @@ if (existsSync(distDir)) {
 app.use((error, _req, res, _next) => {
   console.error(error);
   const message = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
-    ? 'El PDF supera el límite de 15 MB.'
+    ? 'El archivo supera el límite de 15 MB.'
     : error.message || 'No se pudo completar la operación.';
   res.status(400).json({ error: message });
 });

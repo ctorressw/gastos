@@ -712,8 +712,10 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
   const [selectedCards, setSelectedCards] = useState([]);
 
   const processFile = async (file) => {
-    if (!file) return;
-    if (file.type !== 'application/pdf') return notify('El archivo debe ser un PDF.', 'error');
+    if (!file || analyzing || importing) return;
+    if (file.type !== 'application/pdf' && !/\.(pdf|xlsx)$/i.test(file.name)) {
+      return notify('El archivo debe ser un PDF o un Excel (.xlsx).', 'error');
+    }
     setAnalyzing(true);
     setResult(null);
     try {
@@ -729,7 +731,7 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
   };
 
   const confirmImport = async () => {
-    if (!pendingFile || !preview) return;
+    if (!pendingFile || analyzing || importing) return;
     setImporting(true);
     try {
       const imported = await onImport(pendingFile, selectedCards);
@@ -759,7 +761,7 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
 
   return (
     <div className="page">
-      <PageHeading title="Importar resumen" description="Subí el PDF de Visa y convertí sus cuotas en una planificación mensual." />
+      <PageHeading title="Importar resumen" description="Subí tu resumen Visa en PDF o Excel para proyectar las cuotas pendientes." />
       <section className="import-layout">
         <label
           className={dragging ? 'dropzone dragging' : 'dropzone'}
@@ -767,18 +769,21 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
           onDragLeave={() => setDragging(false)}
           onDrop={(event) => { event.preventDefault(); setDragging(false); processFile(event.dataTransfer.files[0]); }}
         >
-          <input type="file" accept="application/pdf,.pdf" onChange={(event) => processFile(event.target.files[0])} disabled={analyzing || importing} />
+          <input type="file" accept=".pdf,.xlsx" onChange={(event) => {
+            processFile(event.target.files[0]);
+            event.target.value = '';
+          }} disabled={analyzing || importing} />
           <span className="drop-icon">{analyzing ? <LoaderCircle className="spin" size={30} /> : <UploadCloud size={30} />}</span>
           <h2>{analyzing ? 'Analizando las tarjetas…' : preview ? 'Elegir otro resumen' : 'Soltá tu resumen Visa acá'}</h2>
-          <p>o hacé clic para elegir un PDF de hasta 15 MB</p>
+          <p>o hacé clic para elegir un PDF o Excel (.xlsx) de hasta 15 MB</p>
           <small>El archivo se procesa localmente y no se conserva.</small>
         </label>
         <div className="import-explainer">
           <h2>Qué vamos a tomar</h2>
           <ol>
-            <li><span><FileText size={18} /></span><div><strong>Elegís las tarjetas</strong><p>Antes de importar podés incluir o excluir cada adicional.</p></div></li>
+            <li><span><FileText size={18} /></span><div><strong>Elegís las tarjetas</strong><p>Antes de importar podés incluir o excluir cada tarjeta.</p></div></li>
             <li><span><WalletCards size={18} /></span><div><strong>Compras en cuotas</strong><p>Las cuotas pendientes se distribuyen en los próximos meses.</p></div></li>
-            <li><span><Check size={18} /></span><div><strong>Gastos comunes</strong><p>Impuestos y percepciones se incluyen siempre.</p></div></li>
+            <li><span><Check size={18} /></span><div><strong>Movimientos comunes</strong><p>Los impuestos y ajustes sin tarjeta asignada se incluyen siempre.</p></div></li>
           </ol>
         </div>
       </section>
@@ -797,7 +802,7 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
                   <input type="checkbox" checked={selected} onChange={() => toggleCard(card.last4)} />
                   <span className="visa-chip">VISA</span>
                   <div><strong>{card.holder || `Tarjeta terminada en ${card.last4}`}</strong><span>Terminada en {card.last4} · {card.transactionCount} consumos</span></div>
-                  <div className="card-choice-amount"><strong>{money(card.totalArs)}</strong>{card.totalUsd > 0 && <span>{money(card.totalUsd, 'USD')}</span>}</div>
+                  <div className="card-choice-amount"><strong>{money(card.totalArs)}</strong>{card.totalUsd !== 0 && <span>{money(card.totalUsd, 'USD')}</span>}</div>
                 </label>
               );
             })}
@@ -805,15 +810,15 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
               <div className="card-choice common selected">
                 <span className="common-check"><Check size={17} /></span>
                 <span className="common-icon"><ShieldCheck size={19} /></span>
-                <div><strong>Gastos comunes</strong><span>Impuestos y percepciones · {preview.common.transactionCount} movimientos · siempre incluidos</span></div>
-                <div className="card-choice-amount"><strong>{money(preview.common.totalArs)}</strong>{preview.common.totalUsd > 0 && <span>{money(preview.common.totalUsd, 'USD')}</span>}</div>
+                <div><strong>Movimientos comunes</strong><span>{preview.common.transactionCount} movimientos · siempre incluidos</span></div>
+                <div className="card-choice-amount"><strong>{money(preview.common.totalArs)}</strong>{preview.common.totalUsd !== 0 && <span>{money(preview.common.totalUsd, 'USD')}</span>}</div>
               </div>
             )}
           </div>
           <div className="selection-footer">
-            <div><span>Total a incorporar</span><strong>{money(selectedSummary?.totalArs || 0)}</strong>{(selectedSummary?.totalUsd || 0) > 0 && <small>más {money(selectedSummary.totalUsd, 'USD')}</small>}</div>
+            <div><span>Total a incorporar</span><strong>{money(selectedSummary?.totalArs || 0)}</strong>{Boolean(selectedSummary?.totalUsd) && <small>{money(selectedSummary.totalUsd, 'USD')}</small>}</div>
             <p>{selectedSummary?.transactionCount || 0} movimientos · {selectedCards.length} de {preview.cards.length} tarjetas</p>
-            <button className="primary-button" onClick={confirmImport} disabled={importing || !(selectedSummary?.transactionCount)}>{importing && <LoaderCircle className="spin" size={18} />}{importing ? 'Importando…' : 'Importar selección'}</button>
+            <button className="primary-button" onClick={confirmImport} disabled={analyzing || importing || !(selectedSummary?.transactionCount)}>{importing && <LoaderCircle className="spin" size={18} />}{importing ? 'Importando…' : 'Importar selección'}</button>
           </div>
         </section>
       )}
