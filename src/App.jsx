@@ -170,9 +170,16 @@ function Workspace({ user, onLogout }) {
 
   const importStatement = async (file, cards) => {
     const result = await api.importStatement(file, cards);
-    notify(`${result.transactionCount} consumos y ${result.projectedCount} cuotas futuras incorporadas.`);
-    await refresh();
+    const dueMonth = result.dueDate.slice(0, 7);
+    notify(`${result.transactionCount} movimientos guardados en ${monthLabel(dueMonth).toLowerCase()}.`);
+    if (dueMonth === month) await refresh();
+    else setMonth(dueMonth);
     return result;
+  };
+
+  const viewStatementMovements = (dueDate) => {
+    setMonth(dueDate.slice(0, 7));
+    setActiveView('movements');
   };
 
   const deleteImport = async (id) => {
@@ -207,7 +214,7 @@ function Workspace({ user, onLogout }) {
             {activeView === 'users' && <UsersManager user={user} onLogout={onLogout} notify={notify} />}
             {activeView === 'reports' && <Reports key={month} month={month} notify={notify} categoriesConfig={categories} onManageCategories={() => setCategoriesModal(true)} />}
             {activeView === 'import' && (
-              <ImportStatement imports={imports} onImport={importStatement} onDelete={deleteImport} notify={notify} />
+              <ImportStatement imports={imports} onImport={importStatement} onViewMovements={viewStatementMovements} onDelete={deleteImport} notify={notify} />
             )}
           </>
         )}
@@ -702,7 +709,7 @@ function ReportDetailRow({ item, rate }) {
   );
 }
 
-function ImportStatement({ imports, onImport, onDelete, notify }) {
+function ImportStatement({ imports, onImport, onViewMovements, onDelete, notify }) {
   const [dragging, setDragging] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -791,7 +798,7 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
       {preview && (
         <section className="card-selection">
           <div className="section-title">
-            <div><h2>Elegí las tarjetas a importar</h2><p>{preview.filename} · vence {shortDate(preview.dueDate)}</p></div>
+            <div><h2>Elegí las tarjetas a importar</h2><p>{preview.filename} · vence el {fullDate(preview.dueDate)}</p></div>
             <button className="text-button" onClick={() => setSelectedCards(selectedCards.length === preview.cards.length ? [] : preview.cards.map((card) => card.last4))}>{selectedCards.length === preview.cards.length ? 'Desmarcar todas' : 'Seleccionar todas'}</button>
           </div>
           <div className="card-choice-list">
@@ -826,7 +833,11 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
       {result && (
         <section className="import-result">
           <div className="success-seal"><Check size={22} /></div>
-          <div><strong>Resumen incorporado</strong><p>{result.transactionCount} consumos · {result.projectedCount} cuotas futuras · vence {shortDate(result.dueDate)}</p></div>
+          <div>
+            <strong>Resumen incorporado</strong>
+            <p>{result.transactionCount} movimientos en {monthLabel(result.dueDate.slice(0, 7)).toLowerCase()} · {result.projectedCount} cuotas futuras</p>
+            <button className="text-button" onClick={() => onViewMovements(result.dueDate)}>Ver movimientos</button>
+          </div>
           <strong>{money(result.totalArs)}</strong>
         </section>
       )}
@@ -836,7 +847,11 @@ function ImportStatement({ imports, onImport, onDelete, notify }) {
         {imports.length ? imports.map((item) => (
           <div className="import-row" key={item.id}>
             <span className="file-tile"><FileText size={20} /></span>
-            <div><strong>{item.filename}</strong><span>Vence {shortDate(item.due_date)} · {item.transaction_count} consumos</span></div>
+            <div>
+              <strong>{item.filename}</strong>
+              <span>Vence el {fullDate(item.due_date)} · {item.transaction_count} movimientos</span>
+              <button className="text-button" onClick={() => onViewMovements(item.due_date)}>Ver movimientos</button>
+            </div>
             <strong>{money(item.totalArs)}</strong>
             <button className="row-action" onClick={() => onDelete(item.id)} aria-label={`Eliminar ${item.filename}`}><Trash2 size={17} /></button>
           </div>
